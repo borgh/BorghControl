@@ -12,7 +12,7 @@ import { publicProcedure, protectedProcedure, permissionProcedure, router } from
 import { loginUser, registerUser, COOKIE_NAME } from "./auth";
 import {
   listCategorias, createCategoria, updateCategoria, deleteCategoria,
-  listTransacoes, getTransacaoById, createTransacaoComRecorrencia, updateTransacao, updateTransacaoComRecorrencia, deleteTransacao,
+  listTransacoes, getTransacaoById, createTransacaoComRecorrencia, updateTransacao, updateTransacaoComRecorrencia, deleteTransacao, bulkUpdateTransacoes,
   deleteRecorrenciaGrupo,
   getResumoMensal, getResumoAnual, getDespesasPorCategoria, getProximosVencimentos,
   getDashboardStats, getAnosDisponiveis,
@@ -112,6 +112,7 @@ export const appRouter = router({
         indeterminada: z.boolean().optional(),
         emitirNF: z.boolean().optional(),
         prioridade: z.boolean().optional(),
+        grupoOrcamento: z.enum(["essencial", "lazer", "investimento"]).nullable().optional(),
       }))
       .mutation(async ({ input }) => {
         return createTransacaoComRecorrencia({
@@ -129,8 +130,12 @@ export const appRouter = router({
           observacao: input.observacao,
           recorrente: input.recorrente ?? false,
           totalParcelas: input.recorrente ? (input.totalParcelas ?? null) : undefined,
+          // prazo do contrato escolhido no modal (antes não era repassado e tudo virava 24 meses)
+          prazoMeses: input.prazoMeses ?? null,
+          indeterminada: input.indeterminada ?? false,
           emitirNF: input.emitirNF ?? false,
           prioridade: input.prioridade ?? false,
+          grupoOrcamento: input.grupoOrcamento ?? null,
         });
       }),
     // Editar lançamento: requer permissão edit_lancamentos
@@ -152,6 +157,7 @@ export const appRouter = router({
         recorrente: z.boolean().optional(),
         emitirNF: z.boolean().optional(),
         prioridade: z.boolean().optional(),
+        grupoOrcamento: z.enum(["essencial", "lazer", "investimento"]).nullable().optional(),
       }))
       .mutation(async ({ input }) => {
         const { id, valor, ...rest } = input;
@@ -180,11 +186,20 @@ export const appRouter = router({
         escopo: z.enum(["apenas_este", "este_e_futuros", "todos"]).optional(),
         emitirNF: z.boolean().optional(),
         prioridade: z.boolean().optional(),
+        grupoOrcamento: z.enum(["essencial", "lazer", "investimento"]).nullable().optional(),
       }))
       .mutation(async ({ input }) => {
         const { id, valor, ...rest } = input;
         return updateTransacaoComRecorrencia(id, { ...rest, valor: String(valor) });
       }),
+    // Edição em massa (categoria e/ou grupo 50-30-20): requer permissão edit_lancamentos
+    bulkUpdate: permissionProcedure("edit_lancamentos")
+      .input(z.object({
+        ids: z.array(z.number()).min(1).max(5000),
+        categoriaId: z.number().nullable().optional(),
+        grupoOrcamento: z.enum(["essencial", "lazer", "investimento"]).nullable().optional(),
+      }))
+      .mutation(async ({ input }) => bulkUpdateTransacoes(input.ids, { categoriaId: input.categoriaId, grupoOrcamento: input.grupoOrcamento })),
     // Excluir lançamento: requer permissão delete_lancamentos
     delete: permissionProcedure("delete_lancamentos")
       .input(z.object({ id: z.number() }))

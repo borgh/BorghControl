@@ -1,4 +1,4 @@
-import { eq, and, or, desc, sql, ilike, gte, lte } from "drizzle-orm";
+import { eq, and, or, desc, sql, ilike, gte, lte, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { randomUUID } from "crypto";
@@ -281,7 +281,7 @@ export async function listTransacoes(params: {
   if (params.excluirCancelados) conditions.push(sql`${transacoes.status} <> 'cancelado'`);
   if (params.semCategoria) conditions.push(sql`${transacoes.categoriaId} IS NULL`);
   if (params.grupo && params.grupo.length > 0) {
-    conditions.push(sql`COALESCE(${categorias.grupoOrcamento}, 'essencial') IN (${sql.join(params.grupo.map((g) => sql`${g}`), sql`, `)})`);
+    conditions.push(sql`COALESCE(${transacoes.grupoOrcamento}, ${categorias.grupoOrcamento}, 'essencial') IN (${sql.join(params.grupo.map((g) => sql`${g}`), sql`, `)})`);
   }
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   const limit = params.limit ?? 100;
@@ -296,6 +296,7 @@ export async function listTransacoes(params: {
       observacao: transacoes.observacao, recorrente: transacoes.recorrente,
       emitirNF: transacoes.emitirNF,
       prioridade: transacoes.prioridade,
+      grupoOrcamento: transacoes.grupoOrcamento, categoriaGrupo: categorias.grupoOrcamento,
       recorrenciaGrupoId: transacoes.recorrenciaGrupoId,
       totalParcelas: transacoes.totalParcelas, parcelaAtual: transacoes.parcelaAtual,
       pagoEm: transacoes.pagoEm,
@@ -326,6 +327,7 @@ export async function getTransacaoById(id: number) {
     observacao: transacoes.observacao, recorrente: transacoes.recorrente,
     emitirNF: transacoes.emitirNF,
     prioridade: transacoes.prioridade,
+    grupoOrcamento: transacoes.grupoOrcamento,
     recorrenciaGrupoId: transacoes.recorrenciaGrupoId,
     totalParcelas: transacoes.totalParcelas, parcelaAtual: transacoes.parcelaAtual,
     pagoEm: transacoes.pagoEm,
@@ -401,6 +403,7 @@ export async function createTransacaoComRecorrencia(data: {
   indeterminada?: boolean;       // contrato: sem fim
   emitirNF?: boolean;
   prioridade?: boolean;
+  grupoOrcamento?: string | null; // grupo 50-30-20 só deste lançamento (null = herda da categoria)
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
@@ -423,6 +426,7 @@ export async function createTransacaoComRecorrencia(data: {
       recorrente: false,
       emitirNF: data.emitirNF ?? false,
       prioridade: data.prioridade ?? false,
+      grupoOrcamento: data.grupoOrcamento ?? null,
       recorrenciaGrupoId: null,
       totalParcelas: null,
       parcelaAtual: null,
@@ -482,6 +486,7 @@ export async function createTransacaoComRecorrencia(data: {
       recorrente: true,
       emitirNF: data.emitirNF ?? false,
       prioridade: data.prioridade ?? false,
+      grupoOrcamento: data.grupoOrcamento ?? null,
       recorrenciaGrupoId: grupoId,
       totalParcelas: data.totalParcelas ?? null,
       parcelaAtual: i + 1,
@@ -575,6 +580,7 @@ export async function updateTransacaoComRecorrencia(id: number, data: {
   escopo?: "apenas_este" | "este_e_futuros" | "todos";
   emitirNF?: boolean;
   prioridade?: boolean;
+  grupoOrcamento?: string | null; // grupo 50-30-20 só deste lançamento (null = herda da categoria)
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
@@ -583,6 +589,8 @@ export async function updateTransacaoComRecorrencia(id: number, data: {
   const atual = await db.select().from(transacoes).where(eq(transacoes.id, id)).limit(1);
   const registroAtual = atual[0];
   if (!registroAtual) throw new Error("Transação não encontrada");
+  // Grupo 50-30-20 do lançamento: só muda se veio no payload (undefined = mantém o atual)
+  const grupoEf = data.grupoOrcamento !== undefined ? data.grupoOrcamento : (registroAtual.grupoOrcamento ?? null);
 
   const escopo = data.escopo ?? "este_e_futuros";
 
@@ -604,6 +612,7 @@ export async function updateTransacaoComRecorrencia(id: number, data: {
       recorrente: false,
       emitirNF: data.emitirNF ?? false,
       prioridade: data.prioridade ?? false,
+      grupoOrcamento: grupoEf,
       recorrenciaGrupoId: null,
       totalParcelas: null,
       parcelaAtual: null,
@@ -631,6 +640,7 @@ export async function updateTransacaoComRecorrencia(id: number, data: {
       recorrente: true,
       emitirNF: data.emitirNF ?? false,
       prioridade: data.prioridade ?? false,
+      grupoOrcamento: grupoEf,
       updatedAt: new Date(),
     }).where(eq(transacoes.id, id)).returning();
     return { updated: result[0], created: [], grupoId: registroAtual.recorrenciaGrupoId };
@@ -656,6 +666,7 @@ export async function updateTransacaoComRecorrencia(id: number, data: {
         observacao: data.observacao ?? null,
         emitirNF: data.emitirNF ?? false,
         prioridade: data.prioridade ?? false,
+      grupoOrcamento: grupoEf,
         totalParcelas: data.totalParcelas ?? null,
         updatedAt: new Date(),
       }).where(eq(transacoes.id, t.id));
@@ -769,6 +780,7 @@ export async function updateTransacaoComRecorrencia(id: number, data: {
     recorrente: true,
     emitirNF: data.emitirNF ?? false,
     prioridade: data.prioridade ?? false,
+      grupoOrcamento: grupoEf,
     recorrenciaGrupoId: grupoId,
     totalParcelas: data.totalParcelas ?? null,
     parcelaAtual: parcelaAtualOriginal,
@@ -811,6 +823,7 @@ export async function updateTransacaoComRecorrencia(id: number, data: {
       recorrente: true,
       emitirNF: data.emitirNF ?? false,
       prioridade: data.prioridade ?? false,
+      grupoOrcamento: grupoEf,
       recorrenciaGrupoId: grupoId,
       totalParcelas: data.totalParcelas ?? null,
       parcelaAtual: numeroParcela,
@@ -837,6 +850,21 @@ export async function updateTransacaoComRecorrencia(id: number, data: {
   });
 
   return { updated: registroAtual, created, grupoId };
+}
+
+/**
+ * Edição em massa: muda a categoria e/ou o grupo 50-30-20 de vários lançamentos de uma vez.
+ * undefined = não altera o campo; null = limpa (sem categoria / grupo igual ao da categoria).
+ */
+export async function bulkUpdateTransacoes(ids: number[], data: { categoriaId?: number | null; grupoOrcamento?: string | null }) {
+  const db = await getDb();
+  if (!db) throw new Error("DB unavailable");
+  const set: Record<string, any> = { updatedAt: new Date() };
+  if (data.categoriaId !== undefined) set.categoriaId = data.categoriaId;
+  if (data.grupoOrcamento !== undefined) set.grupoOrcamento = data.grupoOrcamento;
+  if (Object.keys(set).length === 1 || ids.length === 0) return { atualizados: 0 };
+  const r = await db.update(transacoes).set(set).where(inArray(transacoes.id, ids)).returning({ id: transacoes.id });
+  return { atualizados: r.length };
 }
 
 export async function deleteTransacao(id: number) {

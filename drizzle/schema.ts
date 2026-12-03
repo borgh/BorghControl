@@ -84,6 +84,8 @@ export const transacoes = pgTable(
     pagoEm: timestamp("pago_em"),
     investido: boolean("investido").notNull().default(false),
     valorInvestir: decimal("valor_investir", { precision: 12, scale: 2 }),
+    // Grupo da regra 50-30-20 só deste lançamento; null = herda o grupo da categoria
+    grupoOrcamento: varchar("grupo_orcamento", { length: 20 }),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
     updatedAt: timestamp("updatedAt").defaultNow().notNull(),
   },

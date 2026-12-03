@@ -279,6 +279,8 @@ export async function initDatabase(): Promise<void> {
 
         -- Regra 50-30-20: grupo de orçamento nas categorias (classificação inicial feita UMA vez)
         ALTER TABLE IF EXISTS categorias ADD COLUMN IF NOT EXISTS grupo_orcamento VARCHAR(20) NOT NULL DEFAULT 'essencial';
+        -- Grupo por lançamento (opcional): quando preenchido, vale no lugar do grupo da categoria
+        ALTER TABLE IF EXISTS transacoes ADD COLUMN IF NOT EXISTS grupo_orcamento VARCHAR(20);
         DO $$ BEGIN
           IF NOT EXISTS (SELECT 1 FROM system_config WHERE config_key = 'categorias_grupo_v1') THEN
             UPDATE categorias SET grupo_orcamento = 'lazer'

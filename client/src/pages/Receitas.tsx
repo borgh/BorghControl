@@ -3,6 +3,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useSearch } from "wouter";
 import { parseDrill } from "@/lib/drill";
 import DrillBanner from "@/components/DrillBanner";
+import { useSelecao, CaixaSelecao, BotaoSelecionar, BarraSelecao } from "@/components/EdicaoEmMassa";
 import { trpc } from "@/lib/trpc";
 import AvisosTerminoContratos, { useAvisosPorGrupo } from "@/components/AvisosTerminoContratos";
 import LembreteSalarioBanner from "@/components/LembreteSalarioBanner";
@@ -269,6 +270,8 @@ export default function Receitas() {
   });
 
   const { can } = usePermissions();
+  // Seleção múltipla para edição em massa (limpa ao trocar de filtro)
+  const selecao = useSelecao(`${searchStr}|${mes}|${ano}|${status}|${categoriaFiltro}|${modoData}|${busca}`);
   const rawItems = data?.items ?? [];
 
   // Aplica filtro de "em atraso" ou "pendente puro" no frontend
@@ -325,11 +328,14 @@ export default function Receitas() {
             </p>
           </div>
         </div>
-        {can("create_lancamentos") && (
-          <Button onClick={() => { setEditItem(null); setModal(true); }} size="sm" className="gap-2">
-            <Plus className="h-4 w-4" /> Nova Receita
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {can("edit_lancamentos") && <BotaoSelecionar selecao={selecao} />}
+          {can("create_lancamentos") && (
+            <Button onClick={() => { setEditItem(null); setModal(true); }} size="sm" className="gap-2">
+              <Plus className="h-4 w-4" /> Nova Receita
+            </Button>
+          )}
+        </div>
       </div>
 
       <LembreteSalarioBanner />
@@ -588,6 +594,7 @@ export default function Receitas() {
                     key={item.id}
                     onClick={(e) => {
                       if ((e.target as HTMLElement).closest('button')) return;
+                      if (selecao.ativo) { selecao.toggle(item.id); return; }
                       setDetalheItem(item);
                     }}
                     className={`px-3 py-3 transition-colors group cursor-pointer ${
@@ -601,7 +608,9 @@ export default function Receitas() {
                     }`}
                   >
                     <div className="flex items-start gap-2">
-                      <div className="h-2 w-2 rounded-full mt-1.5 shrink-0" style={{ background: item.categoriaCor ?? "#94a3b8" }} />
+                      {selecao.ativo
+                        ? <CaixaSelecao marcado={selecao.ids.has(item.id)} />
+                        : <div className="h-2 w-2 rounded-full mt-1.5 shrink-0" style={{ background: item.categoriaCor ?? "#94a3b8" }} />}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
@@ -701,6 +710,8 @@ export default function Receitas() {
           )}
         </CardContent>
       </Card>
+
+      <BarraSelecao selecao={selecao} itens={items} tipo="receita" />
 
       <TransacaoModal open={modal} onClose={() => setModal(false)} tipo="receita" editItem={editItem} onSuccess={invalidate} />
 

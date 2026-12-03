@@ -3,6 +3,8 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useSearch } from "wouter";
 import { parseDrill } from "@/lib/drill";
 import DrillBanner from "@/components/DrillBanner";
+import { useSelecao, CaixaSelecao, BotaoSelecionar, BarraSelecao } from "@/components/EdicaoEmMassa";
+import { GRUPO_LABEL, type GrupoOrcamento } from "@shared/orcamento";
 import { trpc } from "@/lib/trpc";
 import AvisosTerminoContratos, { useAvisosPorGrupo } from "@/components/AvisosTerminoContratos";
 import { Button } from "@/components/ui/button";
@@ -262,6 +264,8 @@ export default function Despesas() {
   });
 
   const { can } = usePermissions();
+  // Seleção múltipla para edição em massa (limpa ao trocar de filtro)
+  const selecao = useSelecao(`${searchStr}|${mes}|${ano}|${status}|${categoriaFiltro}|${modoData}|${busca}`);
   const rawItems = data?.items ?? [];
 
   // Aplica filtro de "em atraso" ou "pendente puro" no frontend
@@ -317,11 +321,14 @@ export default function Despesas() {
             </p>
           </div>
         </div>
-        {can("create_lancamentos") && (
-          <Button onClick={() => { setEditItem(null); setModal(true); }} size="sm" className="gap-2">
-            <Plus className="h-4 w-4" /> Nova Despesa
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {can("edit_lancamentos") && <BotaoSelecionar selecao={selecao} />}
+          {can("create_lancamentos") && (
+            <Button onClick={() => { setEditItem(null); setModal(true); }} size="sm" className="gap-2">
+              <Plus className="h-4 w-4" /> Nova Despesa
+            </Button>
+          )}
+        </div>
       </div>
 
       {drill && (
@@ -571,6 +578,7 @@ export default function Despesas() {
                     key={item.id}
                     onClick={(e) => {
                       if ((e.target as HTMLElement).closest('button')) return;
+                      if (selecao.ativo) { selecao.toggle(item.id); return; }
                       setDetalheItem(item);
                     }}
                     className={`px-3 py-3 transition-colors group cursor-pointer ${
@@ -584,7 +592,9 @@ export default function Despesas() {
                     }`}
                   >
                     <div className="flex items-start gap-2">
-                      <div className="h-2 w-2 rounded-full mt-1.5 shrink-0" style={{ background: item.categoriaCor ?? "#94a3b8" }} />
+                      {selecao.ativo
+                        ? <CaixaSelecao marcado={selecao.ids.has(item.id)} />
+                        : <div className="h-2 w-2 rounded-full mt-1.5 shrink-0" style={{ background: item.categoriaCor ?? "#94a3b8" }} />}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
@@ -592,6 +602,11 @@ export default function Despesas() {
                               {item.descricao}
                             </p>
                             <RecorrenciaBadge item={item} diasRestantes={item.recorrenciaGrupoId ? avisosPorGrupo[item.recorrenciaGrupoId] : undefined} />
+                            {item.grupoOrcamento && item.grupoOrcamento !== (item.categoriaGrupo ?? "essencial") && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-violet-700 border-violet-300 bg-violet-50 shrink-0" title="Grupo do orçamento definido só para esta conta">
+                                {GRUPO_LABEL[item.grupoOrcamento as GrupoOrcamento]}
+                              </Badge>
+                            )}
                             {item.prioridade && (
                               <Badge variant="outline" className="text-[10px] gap-1 px-1.5 py-0 text-orange-700 border-orange-300 bg-orange-50 shrink-0">
                                 <Flame className="h-2.5 w-2.5" /> Prioridade
@@ -654,6 +669,8 @@ export default function Despesas() {
           )}
         </CardContent>
       </Card>
+
+      <BarraSelecao selecao={selecao} itens={items} tipo="despesa" />
 
       <TransacaoModal open={modal} onClose={() => setModal(false)} tipo="despesa" editItem={editItem} onSuccess={invalidate} />
 

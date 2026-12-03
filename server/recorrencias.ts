@@ -159,6 +159,7 @@ export async function completarAte(grupoId: string, ate: { mes: number; ano: num
       recorrente: true,
       emitirNF: modelo.emitirNF ?? false,
       prioridade: modelo.prioridade ?? false,
+      grupoOrcamento: modelo.grupoOrcamento ?? null,
       recorrenciaGrupoId: grupoId,
       totalParcelas: rec?.tipo === "parcelado" ? modelo.totalParcelas : null,
       parcelaAtual,

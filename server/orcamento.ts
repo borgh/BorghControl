@@ -34,14 +34,14 @@ export async function getMetaFinanceira(mes: number, ano: number): Promise<MetaF
     .from(transacoes).where(and(periodoWhere(mes, ano), eq(transacoes.tipo, "receita")));
   const renda = Number(rendaRows[0]?.total ?? 0);
 
-  // Despesas por grupo (sem categoria → essencial)
+  // Despesas por grupo: o do lançamento, senão o da categoria (sem categoria → essencial)
   const gastoRows = await db.select({
-    grupo: sql<string>`COALESCE(${categorias.grupoOrcamento}, 'essencial')`,
+    grupo: sql<string>`COALESCE(${transacoes.grupoOrcamento}, ${categorias.grupoOrcamento}, 'essencial')`,
     total: sql<number>`COALESCE(SUM(CAST(${transacoes.valor} AS NUMERIC)), 0)`,
   }).from(transacoes)
     .leftJoin(categorias, eq(transacoes.categoriaId, categorias.id))
     .where(and(periodoWhere(mes, ano), eq(transacoes.tipo, "despesa")))
-    .groupBy(sql`COALESCE(${categorias.grupoOrcamento}, 'essencial')`);
+    .groupBy(sql`COALESCE(${transacoes.grupoOrcamento}, ${categorias.grupoOrcamento}, 'essencial')`);
   const gasto: Record<string, number> = { essencial: 0, lazer: 0, investimento: 0 };
   for (const r of gastoRows) gasto[r.grupo in gasto ? r.grupo : "essencial"] += Number(r.total);
 

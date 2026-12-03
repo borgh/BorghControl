@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { GRUPO_LABEL, GRUPOS_ORCAMENTO, type GrupoOrcamento } from "@shared/orcamento";
 import { Loader2, CalendarDays, Repeat, Hash, Infinity, FileEdit, ArrowRight, LayoutList, FileText, Flame, PiggyBank, Sparkles } from "lucide-react";
 
 interface TransacaoModalProps {
@@ -138,6 +139,16 @@ export function TransacaoModal({ open, onClose, tipo, editItem, onSuccess }: Tra
   }, [serie, open, editItem?.recorrenciaGrupoId]);
   const [emitirNF, setEmitirNF] = useState(false);
   const [prioridade, setPrioridade] = useState(false);
+  // Grupo da regra 50-30-20 só deste lançamento: "herdar" = usa o da categoria;
+  // "manter" = ainda não sabemos o valor salvo (item aberto de uma lista que não o traz)
+  const [grupo, setGrupo] = useState<"herdar" | "manter" | GrupoOrcamento>("herdar");
+  const { data: itemCompleto } = trpc.transacoes.getById.useQuery(
+    { id: editItem?.id ?? 0 },
+    { enabled: open && !!editItem?.id && editItem?.grupoOrcamento === undefined }
+  );
+  useEffect(() => {
+    if (open && itemCompleto && editItem?.grupoOrcamento === undefined) setGrupo(((itemCompleto as any).grupoOrcamento ?? "herdar") as any);
+  }, [itemCompleto, open]);
   const [form, setForm] = useState({
     descricao: "",
     valor: "",
@@ -169,6 +180,7 @@ export function TransacaoModal({ open, onClose, tipo, editItem, onSuccess }: Tra
       setTipoRecorrencia(getTipoRecorrencia(editItem));
       setEmitirNF(editItem.emitirNF ?? false);
       setPrioridade(editItem.prioridade ?? false);
+      setGrupo(editItem.grupoOrcamento === undefined ? "manter" : (editItem.grupoOrcamento ?? "herdar"));
       setForm({
         descricao: editItem.descricao ?? "",
         valor: String(editItem.valor ?? ""),
@@ -185,6 +197,7 @@ export function TransacaoModal({ open, onClose, tipo, editItem, onSuccess }: Tra
       setPrazoContrato("indeterminado");
       setEmitirNF(false);
       setPrioridade(false);
+      setGrupo("herdar");
       setPendingAnexos([]);
       setCreatedId(null);
       setForm({
@@ -310,6 +323,7 @@ export function TransacaoModal({ open, onClose, tipo, editItem, onSuccess }: Tra
       totalParcelas,
       emitirNF: tipo === "receita" ? emitirNF : undefined,
       prioridade: tipo === "despesa" ? prioridade : undefined,
+      grupoOrcamento: tipo !== "despesa" || grupo === "manter" ? undefined : (grupo === "herdar" ? null : grupo),
     };
     // Prazo do contrato: na criação sempre vai; na edição só se foi alterado
     // (assim editar valor/descrição não mexe no fim da série já definido)
@@ -343,6 +357,7 @@ export function TransacaoModal({ open, onClose, tipo, editItem, onSuccess }: Tra
           ...prazoPayload,
           emitirNF: tipo === "receita" ? emitirNF : undefined,
           prioridade: tipo === "despesa" ? prioridade : undefined,
+          grupoOrcamento: data.grupoOrcamento,
         };
         setPendingData(payload);
         setEscopoDialogOpen(true);
@@ -368,6 +383,7 @@ export function TransacaoModal({ open, onClose, tipo, editItem, onSuccess }: Tra
           escopo: "este_e_futuros",
           emitirNF: tipo === "receita" ? emitirNF : undefined,
           prioridade: tipo === "despesa" ? prioridade : undefined,
+          grupoOrcamento: data.grupoOrcamento,
         });
       }
     } else {
@@ -554,6 +570,25 @@ export function TransacaoModal({ open, onClose, tipo, editItem, onSuccess }: Tra
                 </Select>
               </div>
             </div>
+
+            {/* Grupo da regra 50-30-20 (somente despesas) */}
+            {tipo === "despesa" && (() => {
+              const cat = (cats ?? []).find((c: any) => String(c.id) === form.categoriaId) as any;
+              const grupoCat = (cat?.grupoOrcamento ?? "essencial") as GrupoOrcamento;
+              return (
+                <div className="space-y-1.5">
+                  <Label>Grupo no orçamento (50-30-20)</Label>
+                  <Select value={grupo === "manter" ? "herdar" : grupo} onValueChange={(v) => setGrupo(v as any)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="herdar">Igual à categoria ({cat ? GRUPO_LABEL[grupoCat] : "Essenciais"})</SelectItem>
+                      {GRUPOS_ORCAMENTO.map((g) => <SelectItem key={g} value={g}>{GRUPO_LABEL[g]} — só esta conta</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">Use quando esta conta for diferente do resto da categoria. Para mudar a categoria inteira, vá em Categorias.</p>
+                </div>
+              );
+            })()}
 
             {/* Prioridade (somente despesas) */}
             {tipo === "despesa" && (

@@ -222,6 +222,13 @@ export async function listTransacoes(params: {
   limit?: number; offset?: number; emitirNF?: boolean; prioridade?: boolean;
   categoriaId?: number; dataInicio?: string; dataFim?: string;
   investido?: boolean;
+  // Modo "detalhe do Dashboard": filtra pela COMPETÊNCIA (mes/ano do lançamento), que é
+  // exatamente como os cards do Dashboard somam. competenciaMes=0 → ano inteiro.
+  competenciaMes?: number; competenciaAno?: number;
+  ate?: boolean;                 // acumulado: tudo até a competência informada (inclusive)
+  grupo?: string[];              // grupos da regra 50-30-20 (sem categoria = essencial)
+  semCategoria?: boolean;
+  excluirCancelados?: boolean;
 }) {
   const db = await getDb();
   if (!db) return { items: [], total: 0 };
@@ -247,7 +254,17 @@ export async function listTransacoes(params: {
     )
   )`;
   // Se tiver intervalo de datas, filtra pelo intervalo; caso contrário usa mês/ano do vencimento
-  if (params.dataInicio && params.dataFim) {
+  if (params.competenciaAno !== undefined) {
+    const cm = params.competenciaMes ?? 0;
+    if (params.ate) {
+      conditions.push(cm === 0
+        ? sql`${transacoes.ano} <= ${params.competenciaAno}`
+        : sql`(${transacoes.ano} < ${params.competenciaAno} OR (${transacoes.ano} = ${params.competenciaAno} AND ${transacoes.mes} <= ${cm}))`);
+    } else {
+      conditions.push(eq(transacoes.ano, params.competenciaAno));
+      if (cm !== 0) conditions.push(eq(transacoes.mes, cm));
+    }
+  } else if (params.dataInicio && params.dataFim) {
     conditions.push(sql`(${dataEfetiva}) >= ${params.dataInicio}::date`);
     conditions.push(sql`(${dataEfetiva}) <= ${params.dataFim}::date`);
   } else {
@@ -261,6 +278,11 @@ export async function listTransacoes(params: {
   if (params.prioridade !== undefined) conditions.push(eq(transacoes.prioridade, params.prioridade));
   if (params.categoriaId !== undefined) conditions.push(eq(transacoes.categoriaId, params.categoriaId));
   if (params.investido !== undefined) conditions.push(eq(transacoes.investido, params.investido));
+  if (params.excluirCancelados) conditions.push(sql`${transacoes.status} <> 'cancelado'`);
+  if (params.semCategoria) conditions.push(sql`${transacoes.categoriaId} IS NULL`);
+  if (params.grupo && params.grupo.length > 0) {
+    conditions.push(sql`COALESCE(${categorias.grupoOrcamento}, 'essencial') IN (${sql.join(params.grupo.map((g) => sql`${g}`), sql`, `)})`);
+  }
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   const limit = params.limit ?? 100;
   const offset = params.offset ?? 0;
@@ -287,7 +309,7 @@ export async function listTransacoes(params: {
       .where(where)
       .orderBy(transacoes.diaVencimento, transacoes.id)
       .limit(limit).offset(offset),
-    db.select({ count: sql<number>`count(*)` }).from(transacoes).where(where),
+    db.select({ count: sql<number>`count(*)` }).from(transacoes).leftJoin(categorias, eq(transacoes.categoriaId, categorias.id)).where(where),
   ]);
   return { items, total: Number(countResult[0]?.count ?? 0) };
 }

@@ -16,12 +16,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TransacaoDetalheModal } from "./TransacaoDetalheModal";
 import { TransacaoModal } from "./TransacaoModal";
+import { drillHref } from "@/lib/drill";
 
 const MESES = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const MESES_FULL = ["","Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const fmt = (v: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
 
-function StatCard({ title, value, icon: Icon, color, sub, trend, href }: any) {
+function StatCard({ title, value, icon: Icon, color, sub, trend, href, extra }: any) {
   const [, navigate] = useLocation();
   const handleClick = () => {
     if (!href) return;
@@ -48,6 +49,14 @@ function StatCard({ title, value, icon: Icon, color, sub, trend, href }: any) {
           <div className={`flex items-center gap-1 mt-2 text-xs font-medium ${trend >= 0 ? "text-emerald-600" : "text-red-500"}`}>
             {trend >= 0 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
             {fmt(Math.abs(trend))} saldo do mês
+          </div>
+        )}
+        {extra && (
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-2 text-[11px]">
+            {extra.map((e: any) => (
+              <button key={e.label} type="button" className="text-primary underline-offset-2 hover:underline"
+                onClick={(ev) => { ev.stopPropagation(); navigate(e.href); }}>{e.label}</button>
+            ))}
           </div>
         )}
       </CardContent>
@@ -133,6 +142,7 @@ export default function Dashboard() {
 
   const { data: stats, isLoading, refetch } = trpc.relatorios.dashboard.useQuery({ mes: mesFiltro, ano: anoFiltro });
   const utils = trpc.useUtils();
+  const [, navigate] = useLocation();
 
   const [detalheItem, setDetalheItem] = useState<any>(null);
   const [editItem, setEditItem] = useState<any>(null);
@@ -237,21 +247,25 @@ export default function Dashboard() {
         const venceEmBreve = stats?.venceEmBreve ?? [];
         const hasVenceEmBreve = venceEmBreve.length > 0;
         const colCount = 5 + (hasAtraso ? 1 : 0) + (hasVenceEmBreve ? 1 : 0);
+        // Detalhe dos cards: mesmos critérios (competência) usados nos números
+        const periodo = mesFiltro === 0 ? String(anoFiltro) : `${MESES_FULL[mesFiltro]}/${anoFiltro}`;
+        const per = { mes: mesFiltro, ano: anoFiltro };
         const gridClass = `grid gap-2 sm:gap-4 grid-cols-2 lg:grid-cols-${colCount}`;
         return (
           <>
           <div className={gridClass}>
-            <StatCard title={mesFiltro === 0 ? "Receitas do Ano" : "Receitas do Mês"} value={fmt(rm?.totalReceitas ?? 0)} icon={TrendingUp} color="bg-emerald-500" href="/receitas" />
-            <StatCard title={mesFiltro === 0 ? "Despesas do Ano" : "Despesas do Mês"} value={fmt(rm?.totalDespesas ?? 0)} icon={TrendingDown} color="bg-red-500" href="/despesas" />
-            <StatCard title={mesFiltro === 0 ? "Saldo do Ano" : "Saldo do Mês"} value={fmt(rm?.saldo ?? 0)} icon={DollarSign} color={(rm?.saldo ?? 0) >= 0 ? "bg-primary" : "bg-orange-500"} trend={rm?.saldo} />
-            <StatCard title="Pendentes a Pagar" value={fmt(totalPendenteReal)} icon={AlertCircle} color="bg-amber-500" sub={`${stats?.contadores?.pendentes ?? 0} lançamentos`} href="/despesas?status=pendente" />
-            <StatCard title="Pendentes a Receber" value={fmt(totalPendenteReceitas)} icon={TrendingUp} color="bg-teal-500" sub={`${(stats?.contadores as any)?.pendentesReceitas ?? 0} lançamentos`} href="/receitas?status=pendente" />
-            <StatCard title="Total Investido" value={fmt(totalInvestido)} icon={PiggyBank} color="bg-violet-500" sub={`${contInvestidos} receita${contInvestidos !== 1 ? 's' : ''} investida${contInvestidos !== 1 ? 's' : ''}`} href="/receitas?investido=investido" />
+            <StatCard title={mesFiltro === 0 ? "Receitas do Ano" : "Receitas do Mês"} value={fmt(rm?.totalReceitas ?? 0)} icon={TrendingUp} color="bg-emerald-500" href={drillHref("/receitas", { ...per, titulo: `Receitas · ${periodo}` })} />
+            <StatCard title={mesFiltro === 0 ? "Despesas do Ano" : "Despesas do Mês"} value={fmt(rm?.totalDespesas ?? 0)} icon={TrendingDown} color="bg-red-500" href={drillHref("/despesas", { ...per, titulo: `Despesas · ${periodo}` })} />
+            <StatCard title={mesFiltro === 0 ? "Saldo do Ano" : "Saldo do Mês"} value={fmt(rm?.saldo ?? 0)} icon={DollarSign} color={(rm?.saldo ?? 0) >= 0 ? "bg-primary" : "bg-orange-500"} trend={rm?.saldo}
+              extra={[{ label: "Ver receitas", href: drillHref("/receitas", { ...per, titulo: `Receitas · ${periodo}` }) }, { label: "Ver despesas", href: drillHref("/despesas", { ...per, titulo: `Despesas · ${periodo}` }) }]} />
+            <StatCard title="Pendentes a Pagar" value={fmt(totalPendenteReal)} icon={AlertCircle} color="bg-amber-500" sub={`${stats?.contadores?.pendentes ?? 0} lançamentos`} href={drillHref("/despesas", { ...per, status: "pendente", titulo: `Pendentes a pagar · ${periodo}` })} />
+            <StatCard title="Pendentes a Receber" value={fmt(totalPendenteReceitas)} icon={TrendingUp} color="bg-teal-500" sub={`${(stats?.contadores as any)?.pendentesReceitas ?? 0} lançamentos`} href={drillHref("/receitas", { ...per, status: "pendente_total", titulo: `Pendentes a receber · ${periodo}` })} />
+            <StatCard title="Total Investido" value={fmt(totalInvestido)} icon={PiggyBank} color="bg-violet-500" sub={`${contInvestidos} receita${contInvestidos !== 1 ? 's' : ''} investida${contInvestidos !== 1 ? 's' : ''}`} href={drillHref("/receitas", { ...per, inv: true, titulo: `Receitas investidas · ${periodo}` })} />
             {hasAtraso && (
-              <StatCard title="Em Atraso" value={fmt(totalAtraso)} icon={AlertTriangle} color="bg-red-600" sub="despesas vencidas" href="/despesas?status=em_atraso" />
+              <StatCard title="Em Atraso" value={fmt(totalAtraso)} icon={AlertTriangle} color="bg-red-600" sub="despesas vencidas" href={drillHref("/despesas", { ...per, status: "em_atraso", titulo: `Despesas em atraso · ${periodo}` })} />
             )}
             {hasVenceEmBreve && (
-              <StatCard title="Vence em Breve" value={String(venceEmBreve.length)} icon={Clock} color="bg-orange-500" sub="próximos 3 dias" href="/despesas?status=vence_em_breve" />
+              <StatCard title="Vence em Breve" value={String(venceEmBreve.length)} icon={Clock} color="bg-orange-500" sub="próximos 3 dias" href={drillHref("/despesas", { status: "vence_em_breve", titulo: "Despesas que vencem nos próximos 3 dias" })} />
             )}
           </div>
 
@@ -312,15 +326,21 @@ export default function Dashboard() {
                   }`}>
                     {saldoPendenteMes >= 0 ? "+" : ""}{fmt(saldoPendenteMes)}
                   </p>
+                  <div className="flex justify-end gap-2 mt-0.5 text-[10px]">
+                    <button type="button" className="text-teal-700 hover:underline" onClick={() => navigate(drillHref("/receitas", { ...per, status: "pendente_total", titulo: `A receber · só ${periodo}` }))}>receber</button>
+                    <button type="button" className="text-amber-700 hover:underline" onClick={() => navigate(drillHref("/despesas", { ...per, status: "pendente_total", titulo: `A pagar · só ${periodo}` }))}>pagar</button>
+                  </div>
                 </div>
               </div>
               {/* Linha inferior: equação A Receber − A Pagar = Saldo (geral) */}
               <div className="grid grid-cols-3 gap-2 border-t pt-3">
-                <div className="text-center">
+                <div className="text-center cursor-pointer rounded-lg hover:bg-muted/60 transition-colors py-1" role="button" title="Ver as receitas pendentes que compõem este valor"
+                  onClick={() => navigate(drillHref("/receitas", { ...per, ate: true, status: "pendente_total", titulo: `A receber · pendentes até ${periodo}` }))}>
                   <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">A Receber</p>
                   <p className="font-semibold text-teal-700 tabular-nums text-sm sm:text-base">{fmt(totalPendenteReceitasGeral)}</p>
                 </div>
-                <div className="text-center">
+                <div className="text-center cursor-pointer rounded-lg hover:bg-muted/60 transition-colors py-1" role="button" title="Ver as despesas pendentes que compõem este valor"
+                  onClick={() => navigate(drillHref("/despesas", { ...per, ate: true, status: "pendente_total", titulo: `A pagar · pendentes até ${periodo}` }))}>
                   <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">A Pagar</p>
                   <p className="font-semibold text-amber-700 tabular-nums text-sm sm:text-base">{fmt(totalPendenteDespesasGeral)}</p>
                 </div>
@@ -365,7 +385,7 @@ export default function Dashboard() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Despesas por Categoria</CardTitle>
+            <CardTitle className="text-sm font-semibold">Despesas por Categoria <span className="text-[10px] font-normal text-muted-foreground">· clique numa fatia</span></CardTitle>
           </CardHeader>
           <CardContent>
             {categorias.length === 0 ? (
@@ -373,7 +393,8 @@ export default function Dashboard() {
             ) : (
               <ResponsiveContainer width="100%" height={220}>
                 <PieChart>
-                  <Pie data={categorias} dataKey="total" nameKey="categoriaNome" cx="50%" cy="50%" outerRadius={75} label={false}>
+                  <Pie data={categorias} dataKey="total" nameKey="categoriaNome" cx="50%" cy="50%" outerRadius={75} label={false} style={{ cursor: "pointer" }}
+                    onClick={(e: any) => { const id = e?.categoriaId ?? e?.payload?.categoriaId ?? 0; navigate(drillHref("/despesas", { mes: mesFiltro, ano: anoFiltro, cat: id, titulo: `${e?.categoriaNome ?? "Categoria"} · ${mesFiltro === 0 ? anoFiltro : `${MESES_FULL[mesFiltro]}/${anoFiltro}`}` })); }}>
                     {categorias.map((_: any, i: number) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
                   </Pie>
                   <Tooltip formatter={(v: any) => fmt(v)} />

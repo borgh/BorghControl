@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import { drillHref } from "@/lib/drill";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,12 +23,18 @@ const GRUPO_UI: Record<GrupoOrcamento, { icon: any; desc: string; cor: string; c
 export default function MetaFinanceiraCard({ mes, ano }: { mes: number; ano: number }) {
   const { data, isLoading } = trpc.relatorios.metaFinanceira.useQuery({ mes, ano });
   const [modo, setModo] = useState<"real" | "meta">("real");
+  const [, navigate] = useLocation();
 
   if (isLoading && !data) return <Skeleton className="h-64" />;
   if (!data || data.modo === "livre") return null;
 
   const periodo = mes === 0 ? `${ano}` : `${MESES[mes]}/${ano}`;
   const ordem: GrupoOrcamento[] = ["essencial", "lazer", "investimento"];
+  const per = { mes, ano, semCancelados: true };
+  const abrirGrupo = (g: GrupoOrcamento) => navigate(
+    g === "investimento"
+      ? drillHref("/receitas", { ...per, inv: true, titulo: `Investimentos/Sobra · receitas investidas · ${periodo}`, ver: { label: "Ver despesas do grupo Investimentos", href: drillHref("/despesas", { ...per, grupo: ["investimento"], titulo: `Investimentos/Sobra · despesas do grupo · ${periodo}`, ver: { label: "Ver receitas investidas", href: drillHref("/receitas", { ...per, inv: true, titulo: `Investimentos/Sobra · receitas investidas · ${periodo}` }) } }) } })
+      : drillHref("/despesas", { ...per, grupo: [g], titulo: `${GRUPO_LABEL[g]} · ${periodo}` }));
 
   return (
     <Card className="border-2">
@@ -40,8 +47,8 @@ export default function MetaFinanceiraCard({ mes, ano }: { mes: number; ano: num
           <div className="flex-1 min-w-0">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Meta Financeira · Regra {data.pct.essencial}-{data.pct.lazer}-{data.pct.poupanca}</p>
             <p className="text-sm text-muted-foreground">
-              Renda de {periodo}: <strong className="text-foreground">{fmt(data.renda)}</strong>
-              {data.renda > 0 && <> · gasto {fmt(data.totalGasto)} ({Math.round((data.totalGasto / data.renda) * 100)}% da renda)</>}
+              Renda de {periodo}: <button type="button" className="font-bold text-foreground hover:underline" title="Ver as receitas que compõem a renda" onClick={() => navigate(drillHref("/receitas", { ...per, titulo: `Renda · receitas de ${periodo}` }))}>{fmt(data.renda)}</button>
+              {data.renda > 0 && <> · gasto <button type="button" className="hover:underline" title="Ver as despesas de Essenciais + Lazer" onClick={() => navigate(drillHref("/despesas", { ...per, grupo: ["essencial", "lazer"], titulo: `Gastos (Essenciais + Lazer) · ${periodo}` }))}>{fmt(data.totalGasto)}</button> ({Math.round((data.totalGasto / data.renda) * 100)}% da renda)</>}
             </p>
           </div>
           <div className="flex rounded-lg border overflow-hidden text-xs shrink-0">
@@ -86,7 +93,8 @@ export default function MetaFinanceiraCard({ mes, ano }: { mes: number; ano: num
             const valorPrincipal = modo === "real" ? info.real : info.meta;
             const diff = info.meta > 0 ? Math.round(info.pctMeta - 100) : 0;
             return (
-              <div key={g} className="rounded-xl border p-3">
+              <div key={g} className="rounded-xl border p-3 cursor-pointer hover:bg-muted/40 transition-colors" role="button" tabIndex={0} title="Ver os lançamentos deste grupo"
+                onClick={() => abrirGrupo(g)} onKeyDown={(e) => { if (e.key === "Enter") abrirGrupo(g); }}>
                 <div className="flex items-start gap-3">
                   <div className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${ui.cor}`}><Icon className="h-4 w-4" /></div>
                   <div className="flex-1 min-w-0">
@@ -115,6 +123,12 @@ export default function MetaFinanceiraCard({ mes, ano }: { mes: number; ano: num
                         : <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 font-medium"><CheckCircle2 className="h-3 w-3" /> dentro da meta{!isInv && diff < 0 ? ` · ${Math.abs(diff)}% de folga` : ""}</span>
                   )}
                 </div>
+                {isInv && (
+                  <button type="button" className="mt-1 text-[11px] text-primary hover:underline"
+                    onClick={(e) => { e.stopPropagation(); navigate(drillHref("/despesas", { ...per, grupo: ["investimento"], titulo: `Investimentos/Sobra · despesas do grupo · ${periodo}`, ver: { label: "Ver receitas investidas", href: drillHref("/receitas", { ...per, inv: true, titulo: `Investimentos/Sobra · receitas investidas · ${periodo}` }) } })); }}>
+                    + ver também as despesas do grupo Investimentos
+                  </button>
+                )}
               </div>
             );
           })}

@@ -86,7 +86,7 @@ export const appRouter = router({
   }),
   transacoes: router({
     list: publicProcedure
-      .input(z.object({ mes: z.number().min(1).max(12).optional(), ano: z.number().optional(), tipo: z.enum(["despesa", "receita"]).optional(), status: z.enum(["pendente", "pago", "cancelado"]).optional(), busca: z.string().optional(), limit: z.number().optional(), offset: z.number().optional(), emitirNF: z.boolean().optional(), prioridade: z.boolean().optional(), categoriaId: z.number().optional(), dataInicio: z.string().optional(), dataFim: z.string().optional(), investido: z.boolean().optional() }).optional())
+      .input(z.object({ mes: z.number().min(1).max(12).optional(), ano: z.number().optional(), tipo: z.enum(["despesa", "receita"]).optional(), status: z.enum(["pendente", "pago", "cancelado"]).optional(), busca: z.string().optional(), limit: z.number().optional(), offset: z.number().optional(), emitirNF: z.boolean().optional(), prioridade: z.boolean().optional(), categoriaId: z.number().optional(), dataInicio: z.string().optional(), dataFim: z.string().optional(), investido: z.boolean().optional(), competenciaMes: z.number().min(0).max(12).optional(), competenciaAno: z.number().optional(), ate: z.boolean().optional(), grupo: z.array(z.enum(["essencial", "lazer", "investimento"])).optional(), semCategoria: z.boolean().optional(), excluirCancelados: z.boolean().optional() }).optional())
       .query(async ({ input }) => listTransacoes(input ?? {})),
     getById: publicProcedure
       .input(z.object({ id: z.number() }))

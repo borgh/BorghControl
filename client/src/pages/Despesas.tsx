@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useSearch } from "wouter";
+import { parseDrill } from "@/lib/drill";
+import DrillBanner from "@/components/DrillBanner";
 import { trpc } from "@/lib/trpc";
 import AvisosTerminoContratos, { useAvisosPorGrupo } from "@/components/AvisosTerminoContratos";
 import { Button } from "@/components/ui/button";
@@ -175,11 +177,13 @@ export default function Despesas() {
     const s = params.get("status") ?? "todos";
     setStatus(s);
   }, [searchStr]);
+  // Modo "detalhe do Dashboard": lê os critérios do card clicado na URL
+  const drill = useMemo(() => parseDrill(searchStr), [searchStr]);
   const [busca, setBusca] = useState("");
   const [ordem, setOrdem] = useState<OrdemKey>("vencimento_asc");
   const [filtroPrioridade, setFiltroPrioridade] = useState("todos");
   // Filtros novos: categoria e intervalo de datas
-  const [categoriaFiltro, setCategoriaFiltro] = useState<string>("todas");
+  const [categoriaFiltro, setCategoriaFiltro] = useState<string>(() => { const d = parseDrill(window.location.search); return d?.cat ? String(d.cat) : "todas"; });
   const [modoData, setModoData] = useState<"mes" | "intervalo">("mes");
   const [dataInicio, setDataInicio] = useState<Date | undefined>(undefined);
   const [dataFim, setDataFim] = useState<Date | undefined>(undefined);
@@ -201,22 +205,34 @@ export default function Despesas() {
   const { data: categoriasData } = trpc.categorias.list.useQuery({ tipo: "despesa" });
 
   // Para "em_atraso" e "vence_em_breve", buscamos todos os pendentes e filtramos no frontend
-  const queryStatus = (status === "em_atraso" || status === "vence_em_breve") ? "pendente" : (status !== "todos" ? status as any : undefined);
+  const queryStatus = (status === "em_atraso" || status === "vence_em_breve" || status === "pendente_total") ? "pendente" : (status !== "todos" ? status as any : undefined);
 
-  const queryLimit = (mes === "0" || modoData === "intervalo") ? 5000 : 500;
+
+  // Ao abrir/trocar o detalhe pelo Dashboard, sincroniza categoria
+  useEffect(() => {
+    if (!drill) return;
+    setCategoriaFiltro(drill.cat ? String(drill.cat) : "todas");
+  }, [searchStr]);
+  const queryLimit = (drill || mes === "0" || modoData === "intervalo") ? 5000 : 500;
   const dataInicioStr = dataInicio ? format(dataInicio, "yyyy-MM-dd") : undefined;
   const dataFimStr = dataFim ? format(dataFim, "yyyy-MM-dd") : undefined;
 
   const { data, isLoading, isFetching } = trpc.transacoes.list.useQuery({
     tipo: "despesa",
-    mes: modoData === "mes" && mes !== "0" ? Number(mes) : undefined,
-    ano: modoData === "mes" && ano !== "0" ? Number(ano) : undefined,
-    dataInicio: modoData === "intervalo" ? dataInicioStr : undefined,
-    dataFim: modoData === "intervalo" ? dataFimStr : undefined,
+    mes: !drill && modoData === "mes" && mes !== "0" ? Number(mes) : undefined,
+    ano: !drill && modoData === "mes" && ano !== "0" ? Number(ano) : undefined,
+    dataInicio: !drill && modoData === "intervalo" ? dataInicioStr : undefined,
+    dataFim: !drill && modoData === "intervalo" ? dataFimStr : undefined,
+    competenciaMes: drill && !drill.semPeriodo ? drill.mes : undefined,
+    competenciaAno: drill && !drill.semPeriodo ? drill.ano : undefined,
+    ate: drill?.ate || undefined,
+    grupo: drill?.grupo.length ? drill.grupo : undefined,
+    semCategoria: drill?.cat === 0 || undefined,
+    excluirCancelados: drill?.semCancelados || undefined,
     status: queryStatus,
     busca: busca || undefined,
     prioridade: filtroPrioridade === "sim" ? true : filtroPrioridade === "nao" ? false : undefined,
-    categoriaId: categoriaFiltro !== "todas" ? Number(categoriaFiltro) : undefined,
+    categoriaId: categoriaFiltro !== "todas" && Number(categoriaFiltro) > 0 ? Number(categoriaFiltro) : undefined,
     limit: queryLimit,
   }, {
     placeholderData: keepPreviousData, // mantém a lista anterior na tela durante o refetch, evita flash de "0 lançamentos"
@@ -308,6 +324,11 @@ export default function Despesas() {
         )}
       </div>
 
+      {drill && (
+        <DrillBanner drill={drill} path="/despesas" count={items.length}
+          total={items.reduce((s: number, i: any) => s + Number(i["valor"]), 0)} />
+      )}
+
       {/* Banner de alerta — vence em breve */}
       {/* Contratos que terminam em breve */}
       <AvisosTerminoContratos tipo="despesa" />
@@ -395,7 +416,7 @@ export default function Despesas() {
             </div>
             {/* Linha 2: Toggle modo data + seletores de período */}
             <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className={`flex items-center gap-2 flex-wrap${drill ? " hidden" : ""}`}>
                 <div className="flex rounded-lg border border-border overflow-hidden text-xs">
                   <button
                     onClick={() => setModoData("mes")}
@@ -435,7 +456,7 @@ export default function Despesas() {
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
-                {modoData === "mes" ? (
+                {drill ? null : modoData === "mes" ? (
                   <>
                     <Select value={mes} onValueChange={setMes}>
                       <SelectTrigger className="h-9 text-xs w-36"><SelectValue /></SelectTrigger>
@@ -488,6 +509,7 @@ export default function Despesas() {
                   <SelectContent>
                     <SelectItem value="todos">Todos</SelectItem>
                     <SelectItem value="pendente">Pendente</SelectItem>
+                    <SelectItem value="pendente_total">Pendente (com atrasados)</SelectItem>
                     <SelectItem value="vence_em_breve">🕐 Vence em 3 dias</SelectItem>
                     <SelectItem value="em_atraso">⚠️ Em Atraso</SelectItem>
                     <SelectItem value="pago">Pago</SelectItem>
